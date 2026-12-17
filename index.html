@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Store</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f6f7f5;color:#17201b}
+header{background:#0f5132;color:#fff;padding:32px 16px;text-align:center}
+h1{margin:0 0 6px;font-size:1.8rem}header p{margin:0;opacity:.85}
+main{max-width:1100px;margin:auto;padding:16px}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+input,select{font:inherit;padding:10px;border:1px solid #ccd3ce;border-radius:8px;background:#fff}
+#search{flex:1;min-width:180px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.card{background:#fff;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 4px #0001}
+.pic{aspect-ratio:1;background:#e8ece9;display:grid;place-items:center;color:#7a857e;cursor:pointer;border:0;padding:0;width:100%}
+.pic img{width:100%;height:100%;object-fit:cover}
+.info{padding:10px;display:flex;flex-direction:column;gap:6px;flex:1}
+h3{margin:0;font-size:1rem}.price{font-weight:700;color:#0f5132}
+.order{margin-top:auto;display:block;text-align:center;background:#25d366;color:#062b14;font-weight:700;padding:11px;border-radius:8px;text-decoration:none}
+.sold{background:#ddd;color:#666;pointer-events:none}
+dialog{border:0;border-radius:14px;padding:0;width:min(440px,92vw)}
+dialog::backdrop{background:#0009}
+dialog img{width:100%;max-height:55vh;object-fit:contain;background:#eee}
+dialog .info p{margin:0;white-space:pre-line;color:#48524c}
+.close{border:0;background:none;font:inherit;padding:8px;cursor:pointer}
+#msg{text-align:center;padding:40px;color:#66716a}
+</style>
+</head>
+<body>
+<header><h1 id="name">Store</h1><p id="tag"></p></header>
+<main>
+  <div class="tools">
+    <input id="search" type="search" placeholder="Search products" aria-label="Search products">
+    <select id="cat" aria-label="Category"></select>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div id="msg">Loading products…</div>
+</main>
+<dialog id="box"></dialog>
+<script>
+const $=id=>document.getElementById(id);
+let data;
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+const money=p=>data.settings.currency+" "+Number(p).toLocaleString("en-PK");
+function orderButton(p){
+  if(!p.inStock) return el("span","order sold","Out of stock");
+  const lines=["Assalam o Alaikum! I want to order:",p.name,"Price: "+money(p.price)];
+  if(p.image) lines.push("Photo: "+new URL(p.image,location.href).href);
+  const a=el("a","order","Order Now");
+  a.href="https://wa.me/"+data.settings.whatsapp.replace(/\D/g,"")+"?text="+encodeURIComponent(lines.join("\n"));
+  a.target="_blank";a.rel="noopener";
+  return a;
+}
+function picture(p){
+  if(!p.image) return document.createTextNode("No image");
+  const i=el("img");i.src=p.image;i.alt=p.name;i.loading="lazy";return i;
+}
+function open(p){
+  const box=$("box");box.replaceChildren();
+  if(p.image) box.append(picture(p));
+  const info=el("div","info");
+  const close=el("button","close","Close");close.onclick=()=>box.close();
+  info.append(el("h3",null,p.name),el("div","price",money(p.price)),el("p",null,p.description),orderButton(p),close);
+  box.append(info);box.showModal();
+}
+function render(){
+  const q=$("search").value.toLowerCase(),c=$("cat").value;
+  const list=data.products.filter(p=>(!c||p.category===c)&&(p.name+" "+p.description).toLowerCase().includes(q));
+  $("grid").replaceChildren(...list.map(p=>{
+    const card=el("article","card"),pic=el("button","pic"),info=el("div","info");
+    pic.append(picture(p));pic.onclick=()=>open(p);
+    info.append(el("h3",null,p.name),el("div","price",money(p.price)),orderButton(p));
+    card.append(pic,info);return card;
+  }));
+  $("msg").textContent=list.length?"":"No products found.";
+}
+fetch("products.json",{cache:"no-store"}).then(r=>r.json()).then(d=>{
+  data=d;
+  document.title=$("name").textContent=d.settings.storeName;
+  $("tag").textContent=d.settings.tagline;
+  $("cat").append(new Option("All categories",""),...[...new Set(d.products.map(p=>p.category).filter(Boolean))].map(c=>new Option(c,c)));
+  $("search").oninput=$("cat").onchange=render;
+  render();
+}).catch(()=>$("msg").textContent="Products could not be loaded. Please refresh.");
+</script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Owner Panel</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f6f7f5;color:#17201b}
+main{max-width:640px;margin:auto;padding:16px 16px 100px}
+section{background:#fff;border-radius:12px;padding:16px;margin-bottom:14px}
+h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:0}
+label{display:block;font-size:.85rem;margin-bottom:10px}
+input,textarea{display:block;width:100%;font:inherit;padding:10px;margin-top:4px;border:1px solid #ccd3ce;border-radius:8px}
+input[type=checkbox]{display:inline;width:auto;margin-right:6px}
+button{font:inherit;padding:10px 14px;border:0;border-radius:8px;background:#e3e8e4;cursor:pointer}
+button:disabled{opacity:.5}
+.main{background:#0f5132;color:#fff;font-weight:700}
+.row{display:flex;gap:8px;align-items:center;padding:8px 0;border-top:1px solid #eee}
+.row img,.row .no{width:48px;height:48px;object-fit:cover;border-radius:6px;background:#e8ece9}
+.row span{flex:1;min-width:0}
+#bar{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #ddd;padding:12px 16px;text-align:center}
+#status{font-size:.85rem;margin-bottom:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Owner Panel</h1>
+<section id="login">
+  <h2>Log in</h2>
+  <label>GitHub username<input id="owner" autocomplete="username"></label>
+  <label>Repository name<input id="repo" value="my-store"></label>
+  <label>Secret access token<input id="token" type="password" autocomplete="current-password"></label>
+  <label><input id="remember" type="checkbox">Remember on this device (only on your own phone or PC)</label>
+  <button class="main" id="connect">Log in</button>
+</section>
+<div id="panel" hidden>
+  <section>
+    <h2>Store settings</h2>
+    <label>Store name<input id="storeName"></label>
+    <label>Tagline<input id="tagline"></label>
+    <label>WhatsApp number with country code (example 923001234567)<input id="whatsapp" inputmode="numeric"></label>
+    <label>Currency<input id="currency"></label>
+  </section>
+  <section>
+    <h2 id="formTitle">Add product</h2>
+    <form id="form">
+      <label>Name<input id="pname" required></label>
+      <label>Price<input id="price" type="number" min="0" step="any" required></label>
+      <label>Category<input id="category"></label>
+      <label>Details<textarea id="description" rows="4"></textarea></label>
+      <label>Photo<input id="photo" type="file" accept="image/*"></label>
+      <label><input id="inStock" type="checkbox" checked>In stock</label>
+      <button class="main">Save product</button>
+      <button type="button" id="cancel">Clear</button>
+    </form>
+  </section>
+  <section><h2>Your products</h2><div id="list"></div></section>
+  <button id="logout">Log out</button>
+</div>
+</main>
+<div id="bar"><div id="status">Please log in.</div><button class="main" id="publish" hidden>Publish to website</button></div>
+<script>
+const $=id=>document.getElementById(id);
+const KEY="storeOwner",SET=["storeName","tagline","whatsapp","currency"];
+let cfg,data,editing=null,dirty=false,images={};
+const say=t=>$("status").textContent=t;
+const touch=()=>{dirty=true;say("Unpublished changes. Press Publish when ready.")};
+async function gh(path,method="GET",body){
+  const r=await fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${path}`,{method,cache:"no-store",
+    headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json"},body:body&&JSON.stringify(body)});
+  if(!r.ok) throw new Error({401:"Wrong or expired token.",403:"Token has no permission. It needs Contents: Read and write.",404:"Repository not found, or token has no access to it.",422:"The store changed elsewhere. Reload this page and try again."}[r.status]||"GitHub error "+r.status);
+  return r.json();
+}
+const decode=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,"")),c=>c.charCodeAt(0)));
+async function connect(){
+  cfg={owner:$("owner").value.trim(),repo:$("repo").value.trim(),token:$("token").value.trim()};
+  say("Connecting…");
+  try{
+    const info=await gh("");cfg.branch=info.default_branch;
+    data=JSON.parse(decode((await gh("/contents/products.json?ref="+cfg.branch)).content));
+    try{$("remember").checked?localStorage.setItem(KEY,JSON.stringify(cfg)):localStorage.removeItem(KEY)}catch(e){}
+    SET.forEach(k=>{$(k).value=data.settings[k]||"";$(k).oninput=()=>{data.settings[k]=$(k).value.trim();touch()}});
+    $("login").hidden=true;$("panel").hidden=$("publish").hidden=false;
+    list();say("Logged in.");
+  }catch(e){say(e.message)}
+}
+function list(){
+  $("list").replaceChildren(...data.products.map(p=>{
+    const row=document.createElement("div");row.className="row";
+    let pic=document.createElement("div");pic.className="no";
+    if(p.image){pic=document.createElement("img");pic.src=images[p.image]||p.image;pic.alt=""}
+    const t=document.createElement("span");t.textContent=`${p.name}: ${data.settings.currency} ${p.price}${p.inStock?"":" (out of stock)"}`;
+    const edit=document.createElement("button");edit.textContent="Edit";edit.onclick=()=>fill(p);
+    const del=document.createElement("button");del.textContent="Delete";
+    del.onclick=()=>{if(confirm("Delete "+p.name+"?")){data.products=data.products.filter(x=>x!==p);if(editing===p)fill();list();touch()}};
+    row.append(pic,t,edit,del);return row;
+  }));
+}
+function fill(p){
+  editing=p||null;$("form").reset();
+  $("formTitle").textContent=p?"Edit product":"Add product";
+  if(p){$("pname").value=p.name;$("price").value=p.price;$("category").value=p.category;$("description").value=p.description;$("inStock").checked=p.inStock;$("formTitle").scrollIntoView()}
+}
+// Shrinks phone photos so the store loads fast.
+async function shrink(file){
+  const bmp=await createImageBitmap(file),s=Math.min(1,1000/Math.max(bmp.width,bmp.height));
+  const c=document.createElement("canvas");c.width=bmp.width*s;c.height=bmp.height*s;
+  const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.drawImage(bmp,0,0,c.width,c.height);
+  return c.toDataURL("image/jpeg",.82);
+}
+$("form").onsubmit=async e=>{
+  e.preventDefault();
+  const p=editing||{id:"p"+Date.now(),image:""};
+  const file=$("photo").files[0];
+  if(file){
+    try{const url=await shrink(file);p.image=`images/${p.id}-${Date.now()}.jpg`;images[p.image]=url}
+    catch(err){say("This photo could not be read. Try a JPG or PNG.");return}
+  }
+  Object.assign(p,{name:$("pname").value.trim(),price:Number($("price").value),category:$("category").value.trim(),description:$("description").value.trim(),inStock:$("inStock").checked});
+  if(!editing)data.products.unshift(p);
+  fill();list();touch();
+};
+// Uploads everything as one commit, so the site rebuilds only once.
+$("publish").onclick=async()=>{
+  if(!/^\d{10,15}$/.test(data.settings.whatsapp.replace(/\D/g,""))||data.settings.whatsapp.startsWith("0")){say("Enter your WhatsApp number with country code, not starting with 0.");return}
+  $("publish").disabled=true;say("Publishing… keep this page open.");
+  try{
+    const head=(await gh("/git/ref/heads/"+cfg.branch)).object.sha;
+    const base=(await gh("/git/commits/"+head)).tree.sha;
+    const tree=[{path:"products.json",mode:"100644",type:"blob",content:JSON.stringify(data,null,2)}];
+    for(const p of data.products) if(images[p.image]){
+      const blob=await gh("/git/blobs","POST",{content:images[p.image].split(",")[1],encoding:"base64"});
+      tree.push({path:p.image,mode:"100644",type:"blob",sha:blob.sha});
+    }
+    const t=await gh("/git/trees","POST",{base_tree:base,tree});
+    const c=await gh("/git/commits","POST",{message:"Update products",tree:t.sha,parents:[head]});
+    await gh("/git/refs/heads/"+cfg.branch,"PATCH",{sha:c.sha});
+    dirty=false;say("Published. Your website updates in a minute or two.");
+  }catch(e){say(e.message)}
+  $("publish").disabled=false;
+};
+$("connect").onclick=connect;
+$("cancel").onclick=()=>fill();
+$("logout").onclick=()=>{try{localStorage.removeItem(KEY)}catch(e){}location.reload()};
+onbeforeunload=e=>{if(dirty)e.preventDefault()};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s){["owner","repo","token"].forEach(k=>$(k).value=s[k]);$("remember").checked=true;connect()}}catch(e){}
+</script>
+</body>
+</html>

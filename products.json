@@ -1,0 +1,11 @@
+{
+  "settings": {
+    "storeName": "My Store",
+    "tagline": "Quality products, order easily on WhatsApp",
+    "whatsapp": "",
+    "currency": "Rs"
+  },
+  "products": [
+    {"id":"sample-1","name":"Sample Product","price":1500,"category":"Sample","description":"This is an example. Edit or delete it from your owner panel.","image":"","inStock":true}
+  ]
+}
