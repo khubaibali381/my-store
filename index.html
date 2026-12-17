@@ -21,25 +21,32 @@ input,select{font:inherit;padding:10px;border:1px solid #ccd3ce;border-radius:8p
 h3{margin:0;font-size:1rem}.price{font-weight:700;color:#0f5132}
 .order{margin-top:auto;display:block;text-align:center;background:#25d366;color:#062b14;font-weight:700;padding:11px;border-radius:8px;text-decoration:none}
 .sold{background:#ddd;color:#666;pointer-events:none}
-dialog{border:0;border-radius:14px;padding:0;width:min(440px,92vw)}
-dialog::backdrop{background:#0009}
-dialog img{width:100%;max-height:55vh;object-fit:contain;background:#eee}
-dialog .info p{margin:0;white-space:pre-line;color:#48524c}
-.close{border:0;background:none;font:inherit;padding:8px;cursor:pointer}
+.name{color:inherit;text-decoration:none}
+.back{display:inline-block;margin-bottom:12px;color:#0f5132;font-weight:700;text-decoration:none}
+.product{display:grid;gap:20px;background:#fff;border-radius:12px;padding:16px}
+@media(min-width:720px){.product{grid-template-columns:1fr 1fr}}
+.product .big{background:#e8ece9;border-radius:8px;min-height:260px;display:grid;place-items:center;color:#7a857e}
+.product img{width:100%;max-height:75vh;object-fit:contain}
+.product h2{margin:0 0 8px;font-size:1.6rem}.product .price{font-size:1.4rem}
+.product p{white-space:pre-line;color:#48524c;line-height:1.5}
+.product .order{margin-top:16px}
+[hidden]{display:none!important}
 #msg{text-align:center;padding:40px;color:#66716a}
 </style>
 </head>
 <body>
 <header><h1 id="name">Store</h1><p id="tag"></p></header>
 <main>
+  <div id="view" hidden></div>
+  <div id="home">
   <div class="tools">
     <input id="search" type="search" placeholder="Search products" aria-label="Search products">
     <select id="cat" aria-label="Category"></select>
   </div>
   <div class="grid" id="grid"></div>
   <div id="msg">Loading products…</div>
+  </div>
 </main>
-<dialog id="box"></dialog>
 <script>
 const $=id=>document.getElementById(id);
 let data;
@@ -48,7 +55,7 @@ const money=p=>data.settings.currency+" "+Number(p).toLocaleString("en-PK");
 function orderButton(p){
   if(!p.inStock) return el("span","order sold","Out of stock");
   const lines=["Assalam o Alaikum! I want to order:",p.name,"Price: "+money(p.price)];
-  if(p.image) lines.push("Photo: "+new URL(p.image,location.href).href);
+  lines.push("Link: "+new URL(link(p),location.href).href);
   const a=el("a","order","Order Now");
   a.href="https://wa.me/"+data.settings.whatsapp.replace(/\D/g,"")+"?text="+encodeURIComponent(lines.join("\n"));
   a.target="_blank";a.rel="noopener";
@@ -58,21 +65,26 @@ function picture(p){
   if(!p.image) return document.createTextNode("No image");
   const i=el("img");i.src=p.image;i.alt=p.name;i.loading="lazy";return i;
 }
-function open(p){
-  const box=$("box");box.replaceChildren();
-  if(p.image) box.append(picture(p));
-  const info=el("div","info");
-  const close=el("button","close","Close");close.onclick=()=>box.close();
-  info.append(el("h3",null,p.name),el("div","price",money(p.price)),el("p",null,p.description),orderButton(p),close);
-  box.append(info);box.showModal();
+const link=p=>"#p="+encodeURIComponent(p.id);
+function show(){
+  const p=data.products.find(x=>link(x)===location.hash);
+  $("home").hidden=!!p;$("view").hidden=!p;
+  document.title=p?p.name+" | "+data.settings.storeName:data.settings.storeName;
+  if(!p) return;
+  const back=el("a","back","← All products");back.href="#";
+  const box=el("article","product"),big=el("div","big"),info=el("div");
+  big.append(picture(p));
+  info.append(el("h2",null,p.name),el("div","price",money(p.price)),el("p",null,p.description),orderButton(p));
+  box.append(big,info);$("view").replaceChildren(back,box);scrollTo(0,0);
 }
 function render(){
   const q=$("search").value.toLowerCase(),c=$("cat").value;
   const list=data.products.filter(p=>(!c||p.category===c)&&(p.name+" "+p.description).toLowerCase().includes(q));
   $("grid").replaceChildren(...list.map(p=>{
-    const card=el("article","card"),pic=el("button","pic"),info=el("div","info");
-    pic.append(picture(p));pic.onclick=()=>open(p);
-    info.append(el("h3",null,p.name),el("div","price",money(p.price)),orderButton(p));
+    const card=el("article","card"),pic=el("a","pic"),info=el("div","info");
+    pic.append(picture(p));pic.href=link(p);
+    const h=el("h3"),n=el("a","name",p.name);n.href=link(p);h.append(n);
+    info.append(h,el("div","price",money(p.price)),orderButton(p));
     card.append(pic,info);return card;
   }));
   $("msg").textContent=list.length?"":"No products found.";
@@ -83,7 +95,7 @@ fetch("products.json",{cache:"no-store"}).then(r=>r.json()).then(d=>{
   $("tag").textContent=d.settings.tagline;
   $("cat").append(new Option("All categories",""),...[...new Set(d.products.map(p=>p.category).filter(Boolean))].map(c=>new Option(c,c)));
   $("search").oninput=$("cat").onchange=render;
-  render();
+  render();show();onhashchange=show;
 }).catch(()=>$("msg").textContent="Products could not be loaded. Please refresh.");
 </script>
 </body>
